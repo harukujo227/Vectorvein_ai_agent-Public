@@ -2,21 +2,21 @@
 # @Author: Bi Ying
 # @Date:   2023-12-12 15:24:15
 # @Last Modified by:   Bi Ying
-# @Last Modified time: 2024-04-30 15:05:33
+# @Last Modified time: 2024-06-18 01:27:55
 import json
 
 from openai import OpenAI, AsyncOpenAI
-from openai._streaming import Stream, AsyncStream
 from openai._types import NotGiven, NOT_GIVEN
+from openai._streaming import Stream, AsyncStream
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
-from utilities.settings import Settings
+from utilities.config import Settings
 from .base_client import BaseChatClient, BaseAsyncChatClient
 from .utils import (
-    cutoff_messages,
-    get_tool_call_data_in_openai_format,
-    generate_tool_use_system_prompt,
     tool_use_re,
+    cutoff_messages,
+    generate_tool_use_system_prompt,
+    extract_tool_calls,
 )
 
 
@@ -24,7 +24,6 @@ MODEL_MAX_INPUT_LENGTH = {
     "deepseek-chat": 30000,
     "deepseek-coder": 15000,
 }
-
 
 
 class DeepSeekChatClient(BaseChatClient):
@@ -46,7 +45,7 @@ class DeepSeekChatClient(BaseChatClient):
         settings = Settings()
         self._client = OpenAI(
             api_key=settings.deepseek_api_key,
-            base_url="https://api.deepseek.com/v1",
+            base_url=settings.deepseek_api_base,
         )
 
     def create_completion(
@@ -67,7 +66,7 @@ class DeepSeekChatClient(BaseChatClient):
             self.temperature = temperature
 
         if self.context_length_control == "latest":
-            messages = cutoff_messages(messages, max_count=MODEL_MAX_INPUT_LENGTH[self.model])
+            messages = cutoff_messages(messages, max_count=MODEL_MAX_INPUT_LENGTH[self.model], model=self.model)
 
         if tools:
             tools_str = json.dumps(tools, ensure_ascii=False, indent=None)
@@ -88,23 +87,22 @@ class DeepSeekChatClient(BaseChatClient):
         if self.stream:
 
             def generator():
-                chunk_count = 0
                 full_content = ""
                 result = {}
                 for chunk in response:
-                    if len(chunk.choices) > 0:
-                        chunk_count += 1
-                        message = chunk.choices[0].delta.model_dump()
-                        full_content += message["content"] if message["content"] else ""
-                        if tools:
-                            tool_call_data = get_tool_call_data_in_openai_format(full_content)
-                            if tool_call_data:
-                                message["tool_calls"] = tool_call_data["tool_calls"]
-                        if full_content in ("<", "<|", "<|▶", "<|▶|") or full_content.startswith("<|▶|>"):
-                            message["content"] = ""
-                            result = message
-                            continue
-                        yield message
+                    if len(chunk.choices) == 0:
+                        continue
+                    message = chunk.choices[0].delta.model_dump()
+                    full_content += message["content"] if message["content"] else ""
+                    if tools:
+                        tool_call_data = extract_tool_calls(full_content)
+                        if tool_call_data:
+                            message["tool_calls"] = tool_call_data["tool_calls"]
+                    if full_content in ("<", "<|", "<|▶", "<|▶|") or full_content.startswith("<|▶|>"):
+                        message["content"] = ""
+                        result = message
+                        continue
+                    yield message
                 if result:
                     yield result
 
@@ -115,7 +113,7 @@ class DeepSeekChatClient(BaseChatClient):
                 "usage": response.usage.model_dump(),
             }
             if tools:
-                tool_call_data = get_tool_call_data_in_openai_format(result["content"])
+                tool_call_data = extract_tool_calls(result["content"])
                 if tool_call_data:
                     result["tool_calls"] = tool_call_data["tool_calls"]
                     result["content"] = tool_use_re.sub("", result["content"])
@@ -141,7 +139,7 @@ class AsyncDeepSeekChatClient(BaseAsyncChatClient):
         settings = Settings()
         self._client = AsyncOpenAI(
             api_key=settings.deepseek_api_key,
-            base_url="https://api.deepseek.com/v1",
+            base_url=settings.deepseek_api_base,
         )
 
     async def create_completion(
@@ -162,7 +160,7 @@ class AsyncDeepSeekChatClient(BaseAsyncChatClient):
             self.temperature = temperature
 
         if self.context_length_control == "latest":
-            messages = cutoff_messages(messages, max_count=MODEL_MAX_INPUT_LENGTH[self.model])
+            messages = cutoff_messages(messages, max_count=MODEL_MAX_INPUT_LENGTH[self.model], model=self.model)
 
         if tools:
             tools_str = json.dumps(tools, ensure_ascii=False, indent=None)
@@ -183,23 +181,22 @@ class AsyncDeepSeekChatClient(BaseAsyncChatClient):
         if self.stream:
 
             async def generator():
-                chunk_count = 0
                 full_content = ""
                 result = {}
                 async for chunk in response:
-                    if len(chunk.choices) > 0:
-                        chunk_count += 1
-                        message = chunk.choices[0].delta.model_dump()
-                        full_content += message["content"] if message["content"] else ""
-                        if tools:
-                            tool_call_data = get_tool_call_data_in_openai_format(full_content)
-                            if tool_call_data:
-                                message["tool_calls"] = tool_call_data["tool_calls"]
-                        if full_content in ("<", "<|", "<|▶", "<|▶|") or full_content.startswith("<|▶|>"):
-                            message["content"] = ""
-                            result = message
-                            continue
-                        yield message
+                    if len(chunk.choices) == 0:
+                        continue
+                    message = chunk.choices[0].delta.model_dump()
+                    full_content += message["content"] if message["content"] else ""
+                    if tools:
+                        tool_call_data = extract_tool_calls(full_content)
+                        if tool_call_data:
+                            message["tool_calls"] = tool_call_data["tool_calls"]
+                    if full_content in ("<", "<|", "<|▶", "<|▶|") or full_content.startswith("<|▶|>"):
+                        message["content"] = ""
+                        result = message
+                        continue
+                    yield message
                 if result:
                     yield result
 
@@ -210,7 +207,7 @@ class AsyncDeepSeekChatClient(BaseAsyncChatClient):
                 "usage": response.usage.model_dump(),
             }
             if tools:
-                tool_call_data = get_tool_call_data_in_openai_format(result["content"])
+                tool_call_data = extract_tool_calls(result["content"])
                 if tool_call_data:
                     result["tool_calls"] = tool_call_data["tool_calls"]
                     result["content"] = tool_use_re.sub("", result["content"])
