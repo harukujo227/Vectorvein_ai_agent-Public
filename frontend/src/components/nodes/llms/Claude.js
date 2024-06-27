@@ -2,7 +2,7 @@
  * @Author: Bi Ying
  * @Date:   2024-04-15 13:17:37
  * @Last Modified by:   Bi Ying
- * @Last Modified time: 2024-04-15 13:31:39
+ * @Last Modified time: 2024-06-24 22:49:13
  */
 export function createTemplateData() {
   return {
@@ -27,6 +27,10 @@ export function createTemplateData() {
         "show": false,
         "value": "claude-3-haiku",
         "options": [
+          {
+            "value": "claude-3-5-sonnet",
+            "label": "claude-3-5-sonnet"
+          },
           {
             "value": "claude-3-opus",
             "label": "claude-3-opus"
